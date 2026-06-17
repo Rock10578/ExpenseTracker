@@ -1,0 +1,868 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ExpenseTracker Pro - MERN Stack Demo</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" rel="stylesheet">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
+        body { font-family: 'Inter', sans-serif; background: #0f172a; }
+        .glass { background: rgba(255,255,255,0.05); backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,0.1); }
+        .gradient-text { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        .card-hover { transition: all 0.3s ease; }
+        .card-hover:hover { transform: translateY(-2px); box-shadow: 0 20px 40px rgba(0,0,0,0.3); }
+        @keyframes slideIn { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+        .animate-slide { animation: slideIn 0.4s ease-out; }
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: rgba(255,255,255,0.05); }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 3px; }
+        .modal-enter { animation: modalIn 0.3s ease-out; }
+        @keyframes modalIn { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: scale(1); } }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+    <script type="text/babel">
+        const { useState, useEffect, useMemo, useCallback } = React;
+
+        // Currency data with exchange rates (base: USD)
+        const CURRENCIES = {
+            USD: { symbol: '$', name: 'US Dollar', rate: 1, flag: '🇺🇸' },
+            EUR: { symbol: '€', name: 'Euro', rate: 0.92, flag: '🇪🇺' },
+            GBP: { symbol: '£', name: 'British Pound', rate: 0.79, flag: '🇬🇧' },
+            JPY: { symbol: '¥', name: 'Japanese Yen', rate: 150.23, flag: '🇯🇵' },
+            INR: { symbol: '₹', name: 'Indian Rupee', rate: 83.12, flag: '🇮🇳' },
+            CAD: { symbol: 'C$', name: 'Canadian Dollar', rate: 1.35, flag: '🇨🇦' },
+            AUD: { symbol: 'A$', name: 'Australian Dollar', rate: 1.52, flag: '🇦🇺' },
+            CHF: { symbol: 'Fr', name: 'Swiss Franc', rate: 0.88, flag: '🇨🇭' },
+            CNY: { symbol: '¥', name: 'Chinese Yuan', rate: 7.19, flag: '🇨🇳' },
+            SGD: { symbol: 'S$', name: 'Singapore Dollar', rate: 1.34, flag: '🇸🇬' },
+            AED: { symbol: 'Dh', name: 'UAE Dirham', rate: 3.67, flag: '🇦🇪' },
+            BRL: { symbol: 'R$', name: 'Brazilian Real', rate: 4.97, flag: '🇧🇷' }
+        };
+
+        const CATEGORIES = [
+            { id: 'food', name: 'Food & Dining', icon: 'fa-utensils', color: '#ef4444' },
+            { id: 'transport', name: 'Transportation', icon: 'fa-car', color: '#3b82f6' },
+            { id: 'shopping', name: 'Shopping', icon: 'fa-bag-shopping', color: '#8b5cf6' },
+            { id: 'entertainment', name: 'Entertainment', icon: 'fa-film', color: '#f59e0b' },
+            { id: 'health', name: 'Health & Medical', icon: 'fa-heart-pulse', color: '#ec4899' },
+            { id: 'utilities', name: 'Utilities', icon: 'fa-bolt', color: '#10b981' },
+            { id: 'education', name: 'Education', icon: 'fa-graduation-cap', color: '#6366f1' },
+            { id: 'travel', name: 'Travel', icon: 'fa-plane', color: '#06b6d4' },
+            { id: 'other', name: 'Other', icon: 'fa-circle-question', color: '#6b7280' }
+        ];
+
+        // Storage helpers simulating MongoDB
+        const Storage = {
+            get: (key) => {
+                const data = localStorage.getItem(key);
+                return data ? JSON.parse(data) : null;
+            },
+            set: (key, value) => localStorage.setItem(key, JSON.stringify(value)),
+            init: () => {
+                if (!Storage.get('expenses')) Storage.set('expenses', []);
+                if (!Storage.get('user')) Storage.set('user', { name: '', currency: 'USD', budget: 2000 });
+                if (!Storage.get('initialized')) {
+                    // Seed demo data
+                    const demoExpenses = generateDemoData();
+                    Storage.set('expenses', demoExpenses);
+                    Storage.set('initialized', true);
+                }
+            }
+        };
+
+        function generateDemoData() {
+            const categories = ['food', 'transport', 'shopping', 'entertainment', 'health', 'utilities'];
+            const descriptions = [
+                'Grocery shopping at Whole Foods', 'Uber ride to airport', 'Netflix subscription',
+                'Gas station refill', 'Doctor appointment', 'Electric bill', 'Restaurant dinner',
+                'Amazon purchase', 'Gym membership', 'Coffee shop', 'Movie tickets', 'Pharmacy'
+            ];
+            const expenses = [];
+            const now = new Date();
+
+            for (let i = 0; i < 45; i++) {
+                const date = new Date(now.getFullYear(), now.getMonth() - Math.floor(i / 15), Math.floor(Math.random() * 28) + 1);
+                expenses.push({
+                    id: Date.now() + i,
+                    amount: Math.floor(Math.random() * 200) + 10,
+                    currency: 'USD',
+                    category: categories[Math.floor(Math.random() * categories.length)],
+                    description: descriptions[Math.floor(Math.random() * descriptions.length)],
+                    date: date.toISOString().split('T')[0],
+                    createdAt: date.toISOString()
+                });
+            }
+            return expenses.sort((a, b) => new Date(b.date) - new Date(a.date));
+        }
+
+        // Convert amount between currencies
+        const convertCurrency = (amount, from, to) => {
+            if (from === to) return amount;
+            const usdAmount = amount / CURRENCIES[from].rate;
+            return usdAmount * CURRENCIES[to].rate;
+        };
+
+        const formatCurrency = (amount, currency) => {
+            const sym = CURRENCIES[currency].symbol;
+            return `${sym}${amount.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}`;
+        };
+
+        // Chart Component
+        const ExpenseChart = ({ expenses, currency, type }) => {
+            const canvasRef = React.useRef(null);
+            const chartRef = React.useRef(null);
+
+            useEffect(() => {
+                if (!canvasRef.current) return;
+                if (chartRef.current) chartRef.current.destroy();
+
+                const ctx = canvasRef.current.getContext('2d');
+
+                if (type === 'monthly') {
+                    // Monthly spending trend
+                    const monthlyData = {};
+                    expenses.forEach(exp => {
+                        const month = exp.date.substring(0, 7);
+                        const amount = convertCurrency(exp.amount, exp.currency, currency);
+                        monthlyData[month] = (monthlyData[month] || 0) + amount;
+                    });
+                    const sortedMonths = Object.keys(monthlyData).sort();
+                    const labels = sortedMonths.map(m => {
+                        const [y, mo] = m.split('-');
+                        return new Date(y, mo - 1).toLocaleDateString('en', { month: 'short', year: '2-digit' });
+                    });
+
+                    chartRef.current = new Chart(ctx, {
+                        type: 'line',
+                        data: {
+                            labels,
+                            datasets: [{
+                                label: `Monthly Spending (${CURRENCIES[currency].symbol})`,
+                                data: sortedMonths.map(m => monthlyData[m].toFixed(2)),
+                                borderColor: '#667eea',
+                                backgroundColor: 'rgba(102, 126, 234, 0.1)',
+                                fill: true,
+                                tension: 0.4,
+                                pointBackgroundColor: '#667eea',
+                                pointBorderColor: '#fff',
+                                pointBorderWidth: 2,
+                                pointRadius: 4
+                            }]
+                        },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            plugins: { legend: { display: false } },
+                            scales: {
+                                y: { grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#94a3b8' } },
+                                x: { grid: { display: false }, ticks: { color: '#94a3b8' } }
+                            }
+                        }
+                    });
+                } else {
+                    // Category breakdown
+                    const categoryData = {};
+                    expenses.forEach(exp => {
+                        const amount = convertCurrency(exp.amount, exp.currency, currency);
+                        categoryData[exp.category] = (categoryData[exp.category] || 0) + amount;
+                    });
+                    const catEntries = Object.entries(categoryData).sort((a, b) => b[1] - a[1]);
+                    const catColors = catEntries.map(([cat]) => CATEGORIES.find(c => c.id === cat)?.color || '#6b7280');
+
+                    chartRef.current = new Chart(ctx, {
+                        type: 'doughnut',
+                        data: {
+                            labels: catEntries.map(([cat]) => CATEGORIES.find(c => c.id === cat)?.name || cat),
+                            datasets: [{
+                                data: catEntries.map(([, val]) => val.toFixed(2)),
+                                backgroundColor: catColors,
+                                borderColor: '#1e293b',
+                                borderWidth: 2
+                            }]
+                        },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            plugins: {
+                                legend: { position: 'right', labels: { color: '#94a3b8', padding: 15, font: { size: 11 } } }
+                            }
+                        }
+                    });
+                }
+
+                return () => { if (chartRef.current) chartRef.current.destroy(); };
+            }, [expenses, currency, type]);
+
+            return <canvas ref={canvasRef} />;
+        };
+
+        // Modal Component
+        const Modal = ({ isOpen, onClose, title, children }) => {
+            if (!isOpen) return null;
+            return (
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(5px)'}}>
+                    <div className="glass rounded-2xl w-full max-w-md modal-enter overflow-hidden">
+                        <div className="flex justify-between items-center p-6 border-b border-white/10">
+                            <h3 className="text-xl font-bold text-white">{title}</h3>
+                            <button onClick={onClose} className="text-gray-400 hover:text-white transition"><i className="fa-solid fa-xmark text-xl"></i></button>
+                        </div>
+                        <div className="p-6">{children}</div>
+                    </div>
+                </div>
+            );
+        };
+
+        // Main App Component
+        const App = () => {
+            const [expenses, setExpenses] = useState([]);
+            const [user, setUser] = useState({ name: '', currency: 'USD', budget: 2000 });
+            const [activeTab, setActiveTab] = useState('dashboard');
+            const [showAddModal, setShowAddModal] = useState(false);
+            const [showSettingsModal, setShowSettingsModal] = useState(false);
+            const [editingExpense, setEditingExpense] = useState(null);
+            const [filterMonth, setFilterMonth] = useState(new Date().toISOString().slice(0, 7));
+            const [searchTerm, setSearchTerm] = useState('');
+            const [notification, setNotification] = useState(null);
+
+            useEffect(() => {
+                Storage.init();
+                setExpenses(Storage.get('expenses') || []);
+                setUser(Storage.get('user') || { name: '', currency: 'USD', budget: 2000 });
+            }, []);
+
+            const showNotification = (message, type = 'success') => {
+                setNotification({ message, type });
+                setTimeout(() => setNotification(null), 3000);
+            };
+
+            const saveExpenses = (newExpenses) => {
+                setExpenses(newExpenses);
+                Storage.set('expenses', newExpenses);
+            };
+
+            const saveUser = (newUser) => {
+                setUser(newUser);
+                Storage.set('user', newUser);
+            };
+
+            const addExpense = (expense) => {
+                const newExpenses = [{ ...expense, id: Date.now(), createdAt: new Date().toISOString() }, ...expenses];
+                saveExpenses(newExpenses);
+                setShowAddModal(false);
+                showNotification('Expense added successfully!');
+            };
+
+            const updateExpense = (updated) => {
+                const newExpenses = expenses.map(e => e.id === updated.id ? updated : e);
+                saveExpenses(newExpenses);
+                setEditingExpense(null);
+                showNotification('Expense updated!');
+            };
+
+            const deleteExpense = (id) => {
+                if (!confirm('Are you sure you want to delete this expense?')) return;
+                const newExpenses = expenses.filter(e => e.id !== id);
+                saveExpenses(newExpenses);
+                showNotification('Expense deleted!', 'error');
+            };
+
+            // Computed values
+            const filteredExpenses = useMemo(() => {
+                return expenses.filter(exp => {
+                    const matchesMonth = exp.date.startsWith(filterMonth);
+                    const matchesSearch = exp.description.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                                        CATEGORIES.find(c => c.id === exp.category)?.name.toLowerCase().includes(searchTerm.toLowerCase());
+                    return matchesMonth && matchesSearch;
+                });
+            }, [expenses, filterMonth, searchTerm]);
+
+            const totalSpent = useMemo(() => {
+                return filteredExpenses.reduce((sum, exp) => sum + convertCurrency(exp.amount, exp.currency, user.currency), 0);
+            }, [filteredExpenses, user.currency]);
+
+            const budgetRemaining = user.budget - totalSpent;
+            const budgetPercent = Math.min((totalSpent / user.budget) * 100, 100);
+
+            const monthlyStats = useMemo(() => {
+                const stats = {};
+                expenses.forEach(exp => {
+                    const month = exp.date.substring(0, 7);
+                    if (!stats[month]) stats[month] = { total: 0, count: 0, categories: {} };
+                    const amount = convertCurrency(exp.amount, exp.currency, user.currency);
+                    stats[month].total += amount;
+                    stats[month].count++;
+                    stats[month].categories[exp.category] = (stats[month].categories[exp.category] || 0) + amount;
+                });
+                return Object.entries(stats).sort((a, b) => b[0].localeCompare(a[0]));
+            }, [expenses, user.currency]);
+
+            // Expense Form Component
+            const ExpenseForm = ({ onSubmit, initialData = null, onCancel }) => {
+                const [form, setForm] = useState(initialData || {
+                    amount: '', currency: user.currency, category: 'food',
+                    description: '', date: new Date().toISOString().split('T')[0]
+                });
+
+                const handleSubmit = (e) => {
+                    e.preventDefault();
+                    if (!form.amount || !form.description) return;
+                    onSubmit({ ...form, amount: parseFloat(form.amount) });
+                };
+
+                return (
+                    <form onSubmit={handleSubmit} className="space-y-4">
+                        <div className="grid grid-cols-2 gap-4">
+                            <div>
+                                <label className="block text-sm text-gray-400 mb-1">Amount</label>
+                                <input type="number" step="0.01" required value={form.amount}
+                                    onChange={e => setForm({...form, amount: e.target.value})}
+                                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-2.5 text-white focus:border-blue-500 focus:outline-none"
+                                    placeholder="0.00" />
+                            </div>
+                            <div>
+                                <label className="block text-sm text-gray-400 mb-1">Currency</label>
+                                <select value={form.currency} onChange={e => setForm({...form, currency: e.target.value})}
+                                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-2.5 text-white focus:border-blue-500 focus:outline-none">
+                                    {Object.entries(CURRENCIES).map(([code, cur]) => (
+                                        <option key={code} value={code}>{cur.flag} {code} - {cur.name}</option>
+                                    ))}
+                                </select>
+                            </div>
+                        </div>
+                        <div>
+                            <label className="block text-sm text-gray-400 mb-1">Category</label>
+                            <div className="grid grid-cols-3 gap-2">
+                                {CATEGORIES.map(cat => (
+                                    <button key={cat.id} type="button"
+                                        onClick={() => setForm({...form, category: cat.id})}
+                                        className={`p-2 rounded-lg text-xs font-medium transition flex flex-col items-center gap-1 ${
+                                            form.category === cat.id 
+                                            ? 'bg-blue-500/20 border border-blue-500 text-blue-400' 
+                                            : 'bg-slate-800 border border-slate-700 text-gray-400 hover:bg-slate-700'
+                                        }`}>
+                                        <i className={`fa-solid ${cat.icon}`} style={{color: form.category === cat.id ? cat.color : '#94a3b8'}}></i>
+                                        {cat.name}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                        <div>
+                            <label className="block text-sm text-gray-400 mb-1">Description</label>
+                            <input type="text" required value={form.description}
+                                onChange={e => setForm({...form, description: e.target.value})}
+                                className="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-2.5 text-white focus:border-blue-500 focus:outline-none"
+                                placeholder="What was this expense for?" />
+                        </div>
+                        <div>
+                            <label className="block text-sm text-gray-400 mb-1">Date</label>
+                            <input type="date" required value={form.date}
+                                onChange={e => setForm({...form, date: e.target.value})}
+                                className="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-2.5 text-white focus:border-blue-500 focus:outline-none" />
+                        </div>
+                        <div className="flex gap-3 pt-2">
+                            <button type="button" onClick={onCancel}
+                                className="flex-1 py-2.5 rounded-lg border border-slate-600 text-gray-400 hover:bg-slate-800 transition">Cancel</button>
+                            <button type="submit"
+                                className="flex-1 py-2.5 rounded-lg bg-gradient-to-r from-blue-500 to-purple-600 text-white font-medium hover:opacity-90 transition">
+                                {initialData ? 'Update' : 'Add'} Expense
+                            </button>
+                        </div>
+                    </form>
+                );
+            };
+
+            // Settings Form
+            const SettingsForm = () => {
+                const [form, setForm] = useState({ ...user });
+
+                return (
+                    <form onSubmit={(e) => { e.preventDefault(); saveUser(form); setShowSettingsModal(false); showNotification('Settings saved!'); }} className="space-y-4">
+                        <div>
+                            <label className="block text-sm text-gray-400 mb-1">Your Name</label>
+                            <input type="text" value={form.name}
+                                onChange={e => setForm({...form, name: e.target.value})}
+                                className="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-2.5 text-white focus:border-blue-500 focus:outline-none"
+                                placeholder="John Doe" />
+                        </div>
+                        <div>
+                            <label className="block text-sm text-gray-400 mb-1">Default Currency</label>
+                            <select value={form.currency} onChange={e => setForm({...form, currency: e.target.value})}
+                                className="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-2.5 text-white focus:border-blue-500 focus:outline-none">
+                                {Object.entries(CURRENCIES).map(([code, cur]) => (
+                                    <option key={code} value={code}>{cur.flag} {code} - {cur.name}</option>
+                                ))}
+                            </select>
+                        </div>
+                        <div>
+                            <label className="block text-sm text-gray-400 mb-1">Monthly Budget</label>
+                            <input type="number" value={form.budget}
+                                onChange={e => setForm({...form, budget: parseFloat(e.target.value) || 0})}
+                                className="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-2.5 text-white focus:border-blue-500 focus:outline-none"
+                                placeholder="2000" />
+                        </div>
+                        <button type="submit"
+                            className="w-full py-2.5 rounded-lg bg-gradient-to-r from-blue-500 to-purple-600 text-white font-medium hover:opacity-90 transition">
+                            Save Settings
+                        </button>
+                    </form>
+                );
+            };
+
+            return (
+                <div className="min-h-screen text-white">
+                    {/* Notification */}
+                    {notification && (
+                        <div className={`fixed top-4 right-4 z-50 px-6 py-3 rounded-lg shadow-lg animate-slide flex items-center gap-2 ${
+                            notification.type === 'error' ? 'bg-red-500/90' : 'bg-green-500/90'
+                        }`}>
+                            <i className={`fa-solid ${notification.type === 'error' ? 'fa-trash' : 'fa-check'}`}></i>
+                            {notification.message}
+                        </div>
+                    )}
+
+                    {/* Sidebar */}
+                    <div className="fixed left-0 top-0 h-full w-64 glass hidden lg:flex flex-col z-40">
+                        <div className="p-6">
+                            <div className="flex items-center gap-3 mb-8">
+                                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center">
+                                    <i className="fa-solid fa-wallet text-white"></i>
+                                </div>
+                                <div>
+                                    <h1 className="font-bold text-lg">ExpenseTracker</h1>
+                                    <p className="text-xs text-gray-400">Pro v2.0</p>
+                                </div>
+                            </div>
+
+                            <nav className="space-y-2">
+                                {[
+                                    { id: 'dashboard', icon: 'fa-chart-pie', label: 'Dashboard' },
+                                    { id: 'expenses', icon: 'fa-list', label: 'All Expenses' },
+                                    { id: 'reports', icon: 'fa-file-invoice', label: 'Monthly Reports' },
+                                    { id: 'settings', icon: 'fa-gear', label: 'Settings' }
+                                ].map(item => (
+                                    <button key={item.id} onClick={() => setActiveTab(item.id)}
+                                        className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition ${
+                                            activeTab === item.id 
+                                            ? 'bg-blue-500/20 text-blue-400 border border-blue-500/30' 
+                                            : 'text-gray-400 hover:bg-white/5 hover:text-white'
+                                        }`}>
+                                        <i className={`fa-solid ${item.icon}`}></i>
+                                        {item.label}
+                                    </button>
+                                ))}
+                            </nav>
+                        </div>
+
+                        <div className="mt-auto p-6 border-t border-white/10">
+                            <div className="flex items-center gap-3">
+                                <div className="w-10 h-10 rounded-full bg-gradient-to-br from-purple-500 to-pink-500 flex items-center justify-center text-sm font-bold">
+                                    {user.name ? user.name.charAt(0).toUpperCase() : 'U'}
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                    <p className="font-medium text-sm truncate">{user.name || 'User'}</p>
+                                    <p className="text-xs text-gray-400">{CURRENCIES[user.currency].flag} {user.currency}</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Mobile Header */}
+                    <div className="lg:hidden glass fixed top-0 left-0 right-0 z-40 px-4 py-3 flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center">
+                                <i className="fa-solid fa-wallet text-white text-sm"></i>
+                            </div>
+                            <span className="font-bold">ExpenseTracker</span>
+                        </div>
+                        <div className="flex gap-2">
+                            {['dashboard', 'expenses', 'reports'].map(tab => (
+                                <button key={tab} onClick={() => setActiveTab(tab)}
+                                    className={`p-2 rounded-lg ${activeTab === tab ? 'bg-blue-500/20 text-blue-400' : 'text-gray-400'}`}>
+                                    <i className={`fa-solid ${tab === 'dashboard' ? 'fa-chart-pie' : tab === 'expenses' ? 'fa-list' : 'fa-file-invoice'}`}></i>
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+
+                    {/* Main Content */}
+                    <div className="lg:ml-64 pt-16 lg:pt-0">
+                        <div className="p-4 lg:p-8 max-w-7xl mx-auto">
+
+                            {/* Header */}
+                            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8">
+                                <div>
+                                    <h2 className="text-2xl lg:text-3xl font-bold">
+                                        {activeTab === 'dashboard' && 'Dashboard'}
+                                        {activeTab === 'expenses' && 'All Expenses'}
+                                        {activeTab === 'reports' && 'Monthly Reports'}
+                                        {activeTab === 'settings' && 'Settings'}
+                                    </h2>
+                                    <p className="text-gray-400 mt-1">
+                                        {activeTab === 'dashboard' && 'Overview of your financial activity'}
+                                        {activeTab === 'expenses' && 'Manage and track all your expenses'}
+                                        {activeTab === 'reports' && 'Detailed monthly spending analysis'}
+                                        {activeTab === 'settings' && 'Customize your preferences'}
+                                    </p>
+                                </div>
+                                <button onClick={() => setShowAddModal(true)}
+                                    className="flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-blue-500 to-purple-600 text-white font-medium hover:opacity-90 transition shadow-lg shadow-blue-500/25">
+                                    <i className="fa-solid fa-plus"></i>
+                                    Add Expense
+                                </button>
+                            </div>
+
+                            {/* DASHBOARD */}
+                            {activeTab === 'dashboard' && (
+                                <div className="space-y-6 animate-slide">
+                                    {/* Stats Cards */}
+                                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                        <div className="glass rounded-2xl p-6 card-hover">
+                                            <div className="flex items-center justify-between mb-4">
+                                                <div className="w-12 h-12 rounded-xl bg-red-500/20 flex items-center justify-center">
+                                                    <i className="fa-solid fa-money-bill-wave text-red-400 text-xl"></i>
+                                                </div>
+                                                <span className="text-xs text-gray-400 bg-white/5 px-2 py-1 rounded">This Month</span>
+                                            </div>
+                                            <p className="text-gray-400 text-sm">Total Spent</p>
+                                            <p className="text-2xl font-bold mt-1">{formatCurrency(totalSpent, user.currency)}</p>
+                                        </div>
+
+                                        <div className="glass rounded-2xl p-6 card-hover">
+                                            <div className="flex items-center justify-between mb-4">
+                                                <div className="w-12 h-12 rounded-xl bg-green-500/20 flex items-center justify-center">
+                                                    <i className="fa-solid fa-piggy-bank text-green-400 text-xl"></i>
+                                                </div>
+                                                <span className="text-xs text-gray-400 bg-white/5 px-2 py-1 rounded">Remaining</span>
+                                            </div>
+                                            <p className="text-gray-400 text-sm">Budget Left</p>
+                                            <p className="text-2xl font-bold mt-1" style={{color: budgetRemaining < 0 ? '#ef4444' : '#10b981'}}>
+                                                {formatCurrency(budgetRemaining, user.currency)}
+                                            </p>
+                                        </div>
+
+                                        <div className="glass rounded-2xl p-6 card-hover">
+                                            <div className="flex items-center justify-between mb-4">
+                                                <div className="w-12 h-12 rounded-xl bg-blue-500/20 flex items-center justify-center">
+                                                    <i className="fa-solid fa-receipt text-blue-400 text-xl"></i>
+                                                </div>
+                                                <span className="text-xs text-gray-400 bg-white/5 px-2 py-1 rounded">Transactions</span>
+                                            </div>
+                                            <p className="text-gray-400 text-sm">Total Entries</p>
+                                            <p className="text-2xl font-bold mt-1">{expenses.length}</p>
+                                        </div>
+                                    </div>
+
+                                    {/* Budget Progress */}
+                                    <div className="glass rounded-2xl p-6">
+                                        <div className="flex justify-between items-center mb-3">
+                                            <h3 className="font-semibold">Monthly Budget Progress</h3>
+                                            <span className="text-sm text-gray-400">{budgetPercent.toFixed(1)}% used</span>
+                                        </div>
+                                        <div className="h-3 bg-slate-800 rounded-full overflow-hidden">
+                                            <div className="h-full rounded-full transition-all duration-1000 relative overflow-hidden"
+                                                style={{ 
+                                                    width: `${budgetPercent}%`,
+                                                    background: budgetPercent > 90 ? 'linear-gradient(90deg, #ef4444, #f87171)' : 
+                                                               budgetPercent > 70 ? 'linear-gradient(90deg, #f59e0b, #fbbf24)' :
+                                                               'linear-gradient(90deg, #3b82f6, #8b5cf6)'
+                                                }}>
+                                                <div className="absolute inset-0 bg-white/20 animate-pulse"></div>
+                                            </div>
+                                        </div>
+                                        <div className="flex justify-between mt-2 text-sm text-gray-400">
+                                            <span>0 {CURRENCIES[user.currency].symbol}</span>
+                                            <span>{formatCurrency(user.budget, user.currency)}</span>
+                                        </div>
+                                    </div>
+
+                                    {/* Charts */}
+                                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                                        <div className="glass rounded-2xl p-6">
+                                            <h3 className="font-semibold mb-4">Spending Trend</h3>
+                                            <div className="h-64">
+                                                <ExpenseChart expenses={expenses} currency={user.currency} type="monthly" />
+                                            </div>
+                                        </div>
+                                        <div className="glass rounded-2xl p-6">
+                                            <h3 className="font-semibold mb-4">Category Breakdown</h3>
+                                            <div className="h-64">
+                                                <ExpenseChart expenses={expenses} currency={user.currency} type="category" />
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    {/* Recent Expenses */}
+                                    <div className="glass rounded-2xl p-6">
+                                        <div className="flex justify-between items-center mb-4">
+                                            <h3 className="font-semibold">Recent Expenses</h3>
+                                            <button onClick={() => setActiveTab('expenses')} className="text-sm text-blue-400 hover:text-blue-300">View All</button>
+                                        </div>
+                                        <div className="space-y-3">
+                                            {expenses.slice(0, 5).map(expense => {
+                                                const cat = CATEGORIES.find(c => c.id === expense.category);
+                                                const convertedAmount = convertCurrency(expense.amount, expense.currency, user.currency);
+                                                return (
+                                                    <div key={expense.id} className="flex items-center gap-4 p-3 rounded-xl bg-white/5 hover:bg-white/10 transition">
+                                                        <div className="w-10 h-10 rounded-lg flex items-center justify-center" style={{background: cat.color + '20'}}>
+                                                            <i className={`fa-solid ${cat.icon}`} style={{color: cat.color}}></i>
+                                                        </div>
+                                                        <div className="flex-1 min-w-0">
+                                                            <p className="font-medium truncate">{expense.description}</p>
+                                                            <p className="text-sm text-gray-400">{cat.name} • {new Date(expense.date).toLocaleDateString()}</p>
+                                                        </div>
+                                                        <div className="text-right">
+                                                            <p className="font-semibold">{formatCurrency(convertedAmount, user.currency)}</p>
+                                                            {expense.currency !== user.currency && (
+                                                                <p className="text-xs text-gray-500">{formatCurrency(expense.amount, expense.currency)}</p>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* EXPENSES LIST */}
+                            {activeTab === 'expenses' && (
+                                <div className="space-y-6 animate-slide">
+                                    {/* Filters */}
+                                    <div className="glass rounded-2xl p-4 flex flex-col sm:flex-row gap-4">
+                                        <div className="flex-1 relative">
+                                            <i className="fa-solid fa-search absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"></i>
+                                            <input type="text" value={searchTerm} onChange={e => setSearchTerm(e.target.value)}
+                                                className="w-full bg-slate-800 border border-slate-700 rounded-lg pl-10 pr-4 py-2.5 text-white focus:border-blue-500 focus:outline-none"
+                                                placeholder="Search expenses..." />
+                                        </div>
+                                        <input type="month" value={filterMonth} onChange={e => setFilterMonth(e.target.value)}
+                                            className="bg-slate-800 border border-slate-700 rounded-lg px-4 py-2.5 text-white focus:border-blue-500 focus:outline-none" />
+                                    </div>
+
+                                    {/* Expenses Table */}
+                                    <div className="glass rounded-2xl overflow-hidden">
+                                        <div className="overflow-x-auto">
+                                            <table className="w-full">
+                                                <thead>
+                                                    <tr className="border-b border-white/10 text-left text-sm text-gray-400">
+                                                        <th className="p-4 font-medium">Date</th>
+                                                        <th className="p-4 font-medium">Category</th>
+                                                        <th className="p-4 font-medium">Description</th>
+                                                        <th className="p-4 font-medium text-right">Amount</th>
+                                                        <th className="p-4 font-medium text-right">Actions</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody className="divide-y divide-white/5">
+                                                    {filteredExpenses.map(expense => {
+                                                        const cat = CATEGORIES.find(c => c.id === expense.category);
+                                                        const convertedAmount = convertCurrency(expense.amount, expense.currency, user.currency);
+                                                        return (
+                                                            <tr key={expense.id} className="hover:bg-white/5 transition">
+                                                                <td className="p-4 text-sm">{new Date(expense.date).toLocaleDateString()}</td>
+                                                                <td className="p-4">
+                                                                    <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium" 
+                                                                        style={{background: cat.color + '20', color: cat.color}}>
+                                                                        <i className={`fa-solid ${cat.icon} text-xs`}></i>
+                                                                        {cat.name}
+                                                                    </span>
+                                                                </td>
+                                                                <td className="p-4 text-sm">{expense.description}</td>
+                                                                <td className="p-4 text-right">
+                                                                    <p className="font-semibold">{formatCurrency(convertedAmount, user.currency)}</p>
+                                                                    {expense.currency !== user.currency && (
+                                                                        <p className="text-xs text-gray-500">{formatCurrency(expense.amount, expense.currency)}</p>
+                                                                    )}
+                                                                </td>
+                                                                <td className="p-4 text-right">
+                                                                    <button onClick={() => setEditingExpense(expense)}
+                                                                        className="p-2 text-gray-400 hover:text-blue-400 transition mr-1">
+                                                                        <i className="fa-solid fa-pen"></i>
+                                                                    </button>
+                                                                    <button onClick={() => deleteExpense(expense.id)}
+                                                                        className="p-2 text-gray-400 hover:text-red-400 transition">
+                                                                        <i className="fa-solid fa-trash"></i>
+                                                                    </button>
+                                                                </td>
+                                                            </tr>
+                                                        );
+                                                    })}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                        {filteredExpenses.length === 0 && (
+                                            <div className="p-12 text-center text-gray-400">
+                                                <i className="fa-solid fa-inbox text-4xl mb-3 opacity-50"></i>
+                                                <p>No expenses found for this period</p>
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* MONTHLY REPORTS */}
+                            {activeTab === 'reports' && (
+                                <div className="space-y-6 animate-slide">
+                                    {monthlyStats.map(([month, stats]) => {
+                                        const [year, mo] = month.split('-');
+                                        const date = new Date(year, mo - 1);
+                                        const monthName = date.toLocaleDateString('en', { month: 'long', year: 'numeric' });
+                                        const topCategory = Object.entries(stats.categories).sort((a, b) => b[1] - a[1])[0];
+                                        const topCat = CATEGORIES.find(c => c.id === topCategory?.[0]);
+
+                                        return (
+                                            <div key={month} className="glass rounded-2xl p-6 card-hover">
+                                                <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6">
+                                                    <div>
+                                                        <h3 className="text-xl font-bold">{monthName}</h3>
+                                                        <p className="text-gray-400 text-sm mt-1">{stats.count} transactions</p>
+                                                    </div>
+                                                    <div className="text-right">
+                                                        <p className="text-3xl font-bold gradient-text">{formatCurrency(stats.total, user.currency)}</p>
+                                                        <p className="text-sm text-gray-400">Total Spending</p>
+                                                    </div>
+                                                </div>
+
+                                                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                                    <div>
+                                                        <h4 className="font-semibold mb-3 text-sm text-gray-300">Category Breakdown</h4>
+                                                        <div className="space-y-2">
+                                                            {Object.entries(stats.categories).sort((a, b) => b[1] - a[1]).map(([catId, amount]) => {
+                                                                const cat = CATEGORIES.find(c => c.id === catId);
+                                                                const percent = (amount / stats.total * 100).toFixed(1);
+                                                                return (
+                                                                    <div key={catId} className="flex items-center gap-3">
+                                                                        <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0" style={{background: cat.color + '20'}}>
+                                                                            <i className={`fa-solid ${cat.icon} text-xs`} style={{color: cat.color}}></i>
+                                                                        </div>
+                                                                        <div className="flex-1 min-w-0">
+                                                                            <div className="flex justify-between text-sm mb-1">
+                                                                                <span className="truncate">{cat.name}</span>
+                                                                                <span className="text-gray-400">{percent}%</span>
+                                                                            </div>
+                                                                            <div className="h-2 bg-slate-800 rounded-full overflow-hidden">
+                                                                                <div className="h-full rounded-full transition-all" 
+                                                                                    style={{width: `${percent}%`, background: cat.color}}></div>
+                                                                            </div>
+                                                                        </div>
+                                                                        <span className="text-sm font-medium w-20 text-right">{formatCurrency(amount, user.currency)}</span>
+                                                                    </div>
+                                                                );
+                                                            })}
+                                                        </div>
+                                                    </div>
+
+                                                    <div className="space-y-4">
+                                                        <div className="bg-white/5 rounded-xl p-4">
+                                                            <p className="text-sm text-gray-400 mb-1">Top Spending Category</p>
+                                                            <div className="flex items-center gap-2">
+                                                                <i className={`fa-solid ${topCat?.icon}`} style={{color: topCat?.color}}></i>
+                                                                <span className="font-semibold">{topCat?.name}</span>
+                                                                <span className="text-sm text-gray-400">({formatCurrency(topCategory?.[1] || 0, user.currency)})</span>
+                                                            </div>
+                                                        </div>
+                                                        <div className="bg-white/5 rounded-xl p-4">
+                                                            <p className="text-sm text-gray-400 mb-1">Average per Transaction</p>
+                                                            <p className="text-xl font-bold">{formatCurrency(stats.total / stats.count, user.currency)}</p>
+                                                        </div>
+                                                        <div className="bg-white/5 rounded-xl p-4">
+                                                            <p className="text-sm text-gray-400 mb-1">Budget Status</p>
+                                                            <p className={`text-xl font-bold ${stats.total > user.budget ? 'text-red-400' : 'text-green-400'}`}>
+                                                                {stats.total > user.budget ? 'Over Budget' : 'Within Budget'}
+                                                            </p>
+                                                            <p className="text-sm text-gray-400">
+                                                                {formatCurrency(Math.abs(user.budget - stats.total), user.currency)} {stats.total > user.budget ? 'over' : 'remaining'}
+                                                            </p>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+
+                                    {monthlyStats.length === 0 && (
+                                        <div className="glass rounded-2xl p-12 text-center text-gray-400">
+                                            <i className="fa-solid fa-chart-bar text-4xl mb-3 opacity-50"></i>
+                                            <p>No data available for reports</p>
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+
+                            {/* SETTINGS */}
+                            {activeTab === 'settings' && (
+                                <div className="max-w-2xl animate-slide">
+                                    <div className="glass rounded-2xl p-6">
+                                        <SettingsForm />
+                                    </div>
+
+                                    <div className="glass rounded-2xl p-6 mt-6">
+                                        <h3 className="font-semibold mb-4">Data Management</h3>
+                                        <div className="space-y-3">
+                                            <button onClick={() => {
+                                                if (confirm('This will delete all your expense data. Are you sure?')) {
+                                                    Storage.set('expenses', []);
+                                                    setExpenses([]);
+                                                    showNotification('All data cleared!', 'error');
+                                                }
+                                            }} className="w-full p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 hover:bg-red-500/20 transition text-left flex items-center gap-3">
+                                                <i className="fa-solid fa-trash-can"></i>
+                                                <div>
+                                                    <p className="font-medium">Clear All Data</p>
+                                                    <p className="text-sm opacity-70">Delete all expense records permanently</p>
+                                                </div>
+                                            </button>
+
+                                            <button onClick={() => {
+                                                const data = { expenses, user, exportDate: new Date().toISOString() };
+                                                const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+                                                const url = URL.createObjectURL(blob);
+                                                const a = document.createElement('a');
+                                                a.href = url;
+                                                a.download = `expense-backup-${new Date().toISOString().split('T')[0]}.json`;
+                                                a.click();
+                                                showNotification('Data exported!');
+                                            }} className="w-full p-3 rounded-lg bg-blue-500/10 border border-blue-500/30 text-blue-400 hover:bg-blue-500/20 transition text-left flex items-center gap-3">
+                                                <i className="fa-solid fa-download"></i>
+                                                <div>
+                                                    <p className="font-medium">Export Data</p>
+                                                    <p className="text-sm opacity-70">Download all data as JSON file</p>
+                                                </div>
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+
+                    {/* Add Expense Modal */}
+                    <Modal isOpen={showAddModal} onClose={() => setShowAddModal(false)} title="Add New Expense">
+                        <ExpenseForm onSubmit={addExpense} onCancel={() => setShowAddModal(false)} />
+                    </Modal>
+
+                    {/* Edit Expense Modal */}
+                    <Modal isOpen={!!editingExpense} onClose={() => setEditingExpense(null)} title="Edit Expense">
+                        {editingExpense && (
+                            <ExpenseForm 
+                                initialData={editingExpense} 
+                                onSubmit={updateExpense} 
+                                onCancel={() => setEditingExpense(null)} 
+                            />
+                        )}
+                    </Modal>
+                </div>
+            );
+        };
+
+        ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+    </script>
+</body>
+</html>
